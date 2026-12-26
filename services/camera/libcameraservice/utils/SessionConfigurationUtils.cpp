@@ -212,6 +212,37 @@ bool roundBufferDimensionNearest(int32_t width, int32_t height,
         }
     }
 
+    // Merlin advertises its remosaic JPEG stream only in Xiaomi's vendor table.
+    // Keep the standard choice for all other sizes, formats and camera providers.
+    if (!maxResolution && format == HAL_PIXEL_FORMAT_BLOB &&
+            dataSpace == HAL_DATASPACE_V0_JFIF && width == 8000 && height == 6000 &&
+            (bestWidth != width || bestHeight != height)) {
+        auto cache = VendorTagDescriptorCache::getGlobalVendorTagCache();
+        sp<VendorTagDescriptor> tags;
+        if (cache != nullptr) {
+            cache->getVendorTagDescriptor(info.getVendorId(), &tags);
+        } else {
+            tags = VendorTagDescriptor::getGlobalVendorTagDescriptor();
+        }
+        uint32_t tag;
+        if (tags != nullptr && CameraMetadata::getTagFromName(
+                "com.xiaomi.scaler.availableSuperResolutionStreamConfigurations",
+                tags.get(), &tag) == OK) {
+            const auto configs = info.find(tag);
+            if (configs.type == TYPE_INT32 && configs.count % 4 == 0) {
+                for (size_t i = 0; i < configs.count; i += 4) {
+                    const auto* entry = configs.data.i32 + i;
+                    if (entry[0] == format && entry[1] == width && entry[2] == height &&
+                            entry[3] == ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT) {
+                        bestWidth = width;
+                        bestHeight = height;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     if (isPriviledgedClient == true && bestWidth == -1 &&
             (format == HAL_PIXEL_FORMAT_RAW10 || format == HAL_PIXEL_FORMAT_RAW12 ||
             format == HAL_PIXEL_FORMAT_RAW16 || format == HAL_PIXEL_FORMAT_RAW_OPAQUE)) {
